@@ -1,6 +1,5 @@
 // lib/nodes/AMEShutdown.ts
 import Node from "../Node";
-import axios from "axios";
 import { spawn } from "child_process";
 import * as path from "path";
 
@@ -15,82 +14,61 @@ enum OutputName {
   MESSAGE = "Message",
 }
 
-// Hidden AME panel base URL; we always call the /ping endpoint.
-const PANEL_BASE_URL = "http://127.0.0.1:4714";
+// Default process names as fallback if no application path is provided
+const DEFAULT_WINDOWS_IMAGE = "Adobe Media Encoder.exe";
+const DEFAULT_APP_NAME = "Adobe Media Encoder";
 
-// Default process names used for shutdown commands
-const DEFAULT_WINDOWS_PROCESS_NAME = "Adobe Media Encoder.exe";
-const DEFAULT_POSIX_PROCESS_MATCH = "Adobe Media Encoder";
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function pingPanel(): Promise<void> {
-  await axios.get(`${PANEL_BASE_URL}/ping`, { timeout: 1000 });
-}
-
-async function isPanelReachable(): Promise<boolean> {
-  try {
-    await pingPanel();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Kills the AME process.
- * If an application path is provided, it will be used to derive a more specific
- * process match (especially on macOS via pkill -f <appPath>, and on Windows via
- * the executable basename). Otherwise, a generic product-based match is used.
- */
-async function killProcess(appPath?: string): Promise<void> {
+function buildQuitCommand(appPath: string | undefined) {
   const platform = process.platform;
 
-  try {
-    if (platform === "win32") {
-      // Windows: derive image name from appPath if possible, otherwise use default
-      let imageName = DEFAULT_WINDOWS_PROCESS_NAME;
-      if (appPath) {
-        const base = path.basename(appPath);
-        if (base && base.toLowerCase().endswith(".exe")) {
-          imageName = base;
-        }
+  if (platform === "win32") {
+    let imageName = DEFAULT_WINDOWS_IMAGE;
+
+    if (appPath) {
+      const base = path.basename(appPath);
+      if (base && base.toLowerCase().endsWith(".exe")) {
+        imageName = base;
       }
-
-      const child = spawn(
-        "cmd",
-        ["/c", "taskkill", "/IM", imageName, "/T", "/F"],
-        {
-          stdio: "ignore",
-        }
-      );
-      await new Promise<void>((resolve) => child.on("close", () => resolve()));
-    } else if (platform === "darwin" || platform === "linux") {
-      // macOS / Linux: use the full appPath if provided, otherwise match by product name
-      const match = appPath && appPath.trim().length > 0 ? appPath : DEFAULT_POSIX_PROCESS_MATCH;
-
-      const child = spawn("pkill", ["-f", match], {
-        stdio: "ignore",
-      });
-      await new Promise<void>((resolve) => child.on("close", () => resolve()));
-    } else {
-      // Unsupported platform: nothing we can do here
     }
-  } catch {
-    // We ignore errors here; we'll verify via /ping afterwards.
+
+    return {
+      cmd: "cmd",
+      args: ["/c", "taskkill", "/IM", imageName, "/T"],
+    };
   }
+
+  if (platform === "darwin") {
+    // On macOS, try to quit via AppleScript using the .app bundle name if possible.
+    let appName = DEFAULT_APP_NAME;
+
+    if (appPath) {
+      const base = path.basename(appPath);
+      if (base && base.toLowerCase().endsWith(".app")) {
+        appName = base.substring(0, base.length - 4);
+      }
+    }
+
+    return {
+      cmd: "osascript",
+      args: ["-e", `tell application "${appName}" to quit`],
+    };
+  }
+
+  // Fallback for other POSIX systems: best-effort pkill by process name or path
+  const match = appPath && appPath.trim().length > 0 ? appPath : DEFAULT_APP_NAME;
+  return {
+    cmd: "pkill",
+    args: ["-f", match],
+  };
 }
 
 export default class AMEShutdown extends Node {
-  // Node specification used by scripts/spec.mjs
   specification = {
     specVersion: 2,
     name: "AME Shutdown",
     originalName: "AME Shutdown",
     description:
-      "Shuts down Adobe Media Encoder (Windows/macOS) if it is currently running by terminating its process and waits until the hidden panel on localhost:4714/ping is no longer reachable.",
+      "Best-effort shutdown of Adobe Media Encoder (Windows/macOS) by sending OS-specific quit/kill commands.",
     kind: "NODE",
     category: "Local Applications",
     color: "node-blue",
@@ -104,7 +82,7 @@ export default class AMEShutdown extends Node {
       {
         name: InputName.APPLICATION_PATH,
         description:
-          "Absolute path to the Adobe Media Encoder application (.app on macOS or .exe on Windows). Used to more precisely target the correct process if multiple versions are installed.",
+          "Absolute path to the Adobe Media Encoder application (.app on macOS or .exe on Windows). Used to target the correct AME instance if multiple versions are installed.",
         type: "STRING" as InputType,
         example:
           "/Applications/Adobe Media Encoder 2024/Adobe Media Encoder 2024.app",
@@ -115,9 +93,9 @@ export default class AMEShutdown extends Node {
       {
         name: OutputName.MESSAGE,
         description:
-          "Status message. On failure contains: 'AME could not be stopped.'",
+          "Status message describing the shutdown attempt. This node does not fail hard but returns best-effort information.",
         type: "STRING" as OutputType,
-        example: "AME process successfully killed.",
+        example: "Requested AME to quit via OS command.",
       },
     ],
   };
@@ -125,43 +103,34 @@ export default class AMEShutdown extends Node {
   async execute(): Promise<void> {
     const appPathRaw =
       this.wave.inputs.getInputValueByInputName(InputName.APPLICATION_PATH);
-    const appPath = appPathRaw ? String(appPathRaw).trim() : "";
+    const appPath = appPathRaw ? String(appPathRaw).trim() : undefined;
 
-    // 1) If invisible panel is already gone, nothing to do
-    if (!(await isPanelReachable())) {
+    const { cmd, args } = buildQuitCommand(appPath);
+
+    try {
+      const child = spawn(cmd, args, {
+        stdio: "ignore",
+        detached: false,
+      });
+
+      await new Promise<void>((resolve) => {
+        child.on("error", () => resolve());
+        child.on("close", () => resolve());
+        child.on("exit", () => resolve());
+      });
+
       this.wave.outputs.setOutput(
         OutputName.MESSAGE,
-        "No running AME process found to kill."
+        `Requested AME to quit using "${cmd} ${args.join(" ")}".`
       );
-      return;
+    } catch (err) {
+      // Do not hard-fail the node; just report the issue in the message.
+      this.wave.outputs.setOutput(
+        OutputName.MESSAGE,
+        `Tried to request AME shutdown but got an error: ${
+          (err as Error).message || String(err)
+        }`
+      );
     }
-
-    // 2) Try to kill the AME process (optionally using the provided application path)
-    await killProcess(appPath || undefined);
-
-    // 3) Wait until the invisible panel is no longer reachable
-    const timeoutMs = 30_000;
-    const intervalMs = 1_000;
-    const start = Date.now();
-
-    while (Date.now() - start < timeoutMs) {
-      if (!(await isPanelReachable())) {
-        this.wave.outputs.setOutput(
-          OutputName.MESSAGE,
-          "AME process successfully killed."
-        );
-        return;
-      }
-      await sleep(intervalMs);
-    }
-
-    // If the panel is still reachable after timeout -> fail
-    this.wave.outputs.setOutput(
-      OutputName.MESSAGE,
-      "AME could not be stopped."
-    );
-    throw new Error(
-      `Timeout of ${timeoutMs} ms reached while waiting for AME to shut down (panel still reachable at ${PANEL_BASE_URL}/ping).`
-    );
   }
 }

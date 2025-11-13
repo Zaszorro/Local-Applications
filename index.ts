@@ -5,6 +5,7 @@ import PremiereStartApp from "./lib/nodes/PremiereStartApp";
 import AEShutdown from "./lib/nodes/AEShutdown";
 import PremiereShutdown from "./lib/nodes/PremiereShutdown";
 import AMEShutdown from "./lib/nodes/AMEShutdown";
+import AMEShutdown from "./lib/nodes/AMEShutdown";
 
 export default new Catalog(
     "example name",
