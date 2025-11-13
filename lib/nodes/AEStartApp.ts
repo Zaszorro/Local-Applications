@@ -41,8 +41,8 @@ export default class AEStartApp extends Node {
   // Node specification used by scripts/spec.mjs
   specification = {
     specVersion: 2,
-    name: "AE Start App",
-    originalName: "AE Start App",
+    name: "AE Start",
+    originalName: "AE Start",
     description:
       "Starts Adobe After Effects on the local machine and waits until a hidden After Effects panel extension is reachable on localhost:4712/ping.",
     kind: "NODE",

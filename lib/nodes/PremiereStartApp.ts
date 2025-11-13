@@ -41,8 +41,8 @@ export default class PremiereStartApp extends Node {
   // Node specification used by scripts/spec.mjs
   specification = {
     specVersion: 2,
-    name: "Premiere Start App",
-    originalName: "Premiere Start App",
+    name: "Premiere Start",
+    originalName: "Premiere Start",
     description:
       "Starts Adobe Premiere Pro on the local machine and waits until a hidden Premiere panel extension is reachable on localhost:4713/ping.",
     kind: "NODE",

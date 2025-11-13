@@ -41,8 +41,8 @@ export default class AMEStartApp extends Node {
   // Node specification used by scripts/spec.mjs
   specification = {
     specVersion: 2,
-    name: "AME Start App",
-    originalName: "AME Start App",
+    name: "AME Start",
+    originalName: "AME Start",
     description:
       "Starts Adobe Media Encoder on the local machine and waits until a hidden AME panel extension is reachable on localhost:4714/ping.",
     kind: "NODE",
