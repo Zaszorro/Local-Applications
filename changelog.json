@@ -1,4 +1,15 @@
 [{
+    "version": "1.0.2",
+    "date": "2025-11-13",
+    "changes": [
+      {
+        "description": "Fixed Bug with shutdown nodes not terminating applications properly on macOS.",
+        "type": "Bug Fixes",
+        "breaking": false
+      }
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2025-11-13",
     "changes": [
