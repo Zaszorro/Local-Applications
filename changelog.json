@@ -1,4 +1,15 @@
 [{
+    "version": "1.0.3",
+    "date": "2025-11-13",
+    "changes": [
+      {
+        "description": "Added nodes to shutdwon Adobe applications.",
+        "type": "Features",
+        "breaking": false
+      }
+    ]
+  },
+  {
     "version": "1.0.2",
     "date": "2025-11-13",
     "changes": [
