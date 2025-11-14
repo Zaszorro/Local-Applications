@@ -3,11 +3,11 @@
 title: Job AME Shutdown
 description: |
   Attempts a best-effort shutdown of Adobe Media Encoder on Windows or macOS by issuing OS-specific quit or kill commands.
+
 inputs:
   - name: AME application path
     description: |
-      Optional absolute path to the Adobe Media Encoder application (.app on macOS or .exe on Windows).
-      When provided, the node uses it to more precisely target the correct AME instance when multiple versions are installed.
+      Optional absolute path to the Adobe Media Encoder application (.app on macOS or .exe on Windows). When provided, the node targets the matching installation if multiple versions are installed.
     type: STRING
     mandatory: false
     example:
@@ -15,6 +15,7 @@ inputs:
         value: /Applications/Adobe Media Encoder 2024/Adobe Media Encoder 2024.app
       - name: Windows
         value: C:\Program Files\Adobe\Adobe Media Encoder 2024\Adobe Media Encoder.exe
+
 outputs:
   - name: Message
     description: |
@@ -25,10 +26,12 @@ outputs:
         value: Requested AME to quit using "osascript -e 'tell application \"Adobe Media Encoder 2024\" to quit'".
       - name: Error
         value: Tried to request AME shutdown but got an error: <message>
+
 connectors:
   - name: Success
     description: |
       Triggered when the shutdown command has been issued to the operating system. The node always reports best-effort shutdown.
+
   - name: Fail
     description: |
       Triggered when an unexpected internal error occurs while spawning the shutdown command.
