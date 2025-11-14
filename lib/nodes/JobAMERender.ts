@@ -158,6 +158,7 @@ function logSafe(logger: Node["wave"]["logger"], message: string): void {
 export default class JobAMERender extends Node {
     specification = {
         specVersion: 3,
+        deprecated: false,
         name: "Job AME Render",
         originalName: "Job AME Render Action V2",
         description:
