@@ -182,7 +182,7 @@ export default class JobAMERender extends Node {
             {
                 name: InputName.SOURCE_FILE,
                 description:
-                    "Full path to the source file including filename and extension.,
+                    "Full path to the source file including filename and extension.",
                 type: "STRING" as InputType,
                 example: "{job.source}",
                 mandatory: true,
