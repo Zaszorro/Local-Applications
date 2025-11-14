@@ -177,6 +177,14 @@ function adjustDestinationCase(destination: string): string {
     return destination;
 }
 
+function logSafe(logger: Node["wave"]["logger"], message: string): void {
+    try {
+        logger.addNodeLog(`[JobAMERender] ${message}`);
+    } catch {
+        // logging is best-effort
+    }
+}
+
 export default class JobAMERender extends Node {
     specification = {
         specVersion: 2,
@@ -287,6 +295,8 @@ export default class JobAMERender extends Node {
         const assetNodeId = this.tryResolveValue("{job.assetNodeId}");
         const dynamicLinkGuid = this.buildDynamicLinkGuid(sourceFile, assetNodeId);
 
+        logSafe(this.wave.logger, `Preparing AME job ${jobId} with preset "${presetPath}".`);
+
         await this.ensureAmePanelReachable(amePath);
 
         const format = await this.readFormatFromEpr(presetPath);
@@ -308,13 +318,16 @@ export default class JobAMERender extends Node {
             this.wave.outputs.setOutput(OutputName.MESSAGE, errorMsg);
             throw new Error(errorMsg);
         }
+        logSafe(this.wave.logger, `Job ${jobId} accepted by AME panel.`);
 
         await this.startAmeBatch();
+        logSafe(this.wave.logger, "Requested AME batch start.");
 
         const finalPath = await this.monitorAmeJob(jobId, destinationFile, renderMsg, renderDoneMsg);
 
         this.wave.outputs.setOutput(OutputName.MESSAGE, renderDoneMsg);
         this.wave.outputs.setOutput(OutputName.DESTINATION, finalPath);
+        logSafe(this.wave.logger, `AME finished job ${jobId} -> ${finalPath}`);
 
         if (postKillAME) {
             await this.killAmeProcess(amePath);
@@ -407,15 +420,18 @@ export default class JobAMERender extends Node {
 
     private async ensureAmePanelReachable(appPath: string): Promise<void> {
         if (await isPanelReachable()) {
+            logSafe(this.wave.logger, "AME panel already reachable.");
             return;
         }
 
+        logSafe(this.wave.logger, "AME panel not reachable, attempting to launch application.");
         await this.launchAme(appPath);
 
         const deadline = Date.now() + WAIT_FOR_PANEL_SECONDS * 1000;
 
         while (Date.now() < deadline) {
             if (await isPanelReachable()) {
+                logSafe(this.wave.logger, "AME panel became reachable after launch.");
                 return;
             }
             if (this.wave.general.isCanceled()) {
@@ -466,6 +482,7 @@ export default class JobAMERender extends Node {
                 destinationFile: normalizePathForAme(payload.destinationFile),
                 projectPath: normalizePathForAme(payload.projectPath),
             };
+            logSafe(this.wave.logger, `POST /addJob -> ${JSON.stringify({ ...normalized, projectPath: normalized.projectPath.slice(0, 200) })}`);
             const response = await axios.post(`${PANEL_BASE_URL}/addJob`, normalized, {
                 timeout: 10_000,
             });
@@ -506,6 +523,7 @@ export default class JobAMERender extends Node {
             const status = (statusRaw ?? "").toUpperCase();
             const progress = Number(progressRaw ?? "0");
             const payload = rest.join(":");
+            logSafe(this.wave.logger, `Panel progress -> status=${status} progress=${progress} payload="${payload}"`);
 
             if (!Number.isFinite(progress) || progress < 0) {
                 idleSeconds += 1;
@@ -534,7 +552,9 @@ export default class JobAMERender extends Node {
 
             if (status === "STOPPED") {
                 await this.clearAmeJob(jobId);
-                const failureMessage = "AME stopped the batch before finishing the job.";
+                const failureMessage = payload
+                    ? `AME stopped the batch before finishing the job. Details: ${payload}`
+                    : "AME stopped the batch before finishing the job.";
                 this.wave.outputs.setOutput(OutputName.MESSAGE, failureMessage);
                 throw new Error(failureMessage);
             }
