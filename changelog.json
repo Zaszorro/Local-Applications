@@ -1,4 +1,15 @@
 [{
+    "version": "1.0.8",
+    "date": "2025-11-14",
+    "changes": [
+      {
+        "description": "Added Job AME Render node that submits jobs to the local AME panel.",
+        "type": "Features",
+        "breaking": false
+      }
+    ]
+  },
+  {
     "version": "1.0.7",
     "date": "2025-11-13",
     "changes": [

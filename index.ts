@@ -5,7 +5,7 @@ import PremiereStartApp from "./lib/nodes/PremiereStartApp";
 import AEShutdown from "./lib/nodes/AEShutdown";
 import PremiereShutdown from "./lib/nodes/PremiereShutdown";
 import AMEShutdown from "./lib/nodes/AMEShutdown";
-import AMEShutdown from "./lib/nodes/AMEShutdown";
+import JobAMERender from "./lib/nodes/JobAMERender";
 
 export default new Catalog(
     "Local Adobe Apps Control",
@@ -17,5 +17,6 @@ export default new Catalog(
     PremiereStartApp,
     AEShutdown,
     PremiereShutdown,
-    AMEShutdown
+    AMEShutdown,
+    JobAMERender
 );
