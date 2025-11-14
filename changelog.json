@@ -1,9 +1,20 @@
 [{
+    "version": "1.0.12",
+    "date": "2025-11-14",
+    "changes": [
+      {
+        "description": "Simplified Job AME Render node to submit jobs directly via the panel, removed legacy render message inputs, and added a dashboard output that streams AME progress.",
+        "type": "Features",
+        "breaking": false
+      }
+    ]
+  },
+  {
     "version": "1.0.11",
     "date": "2025-11-14",
     "changes": [
       {
-        "description": "Simplified Job AME Render node to submit jobs directly via the panel and poll until completion.",
+        "description": "Simplified Job AME Render node to submit jobs directly via the panel, removed legacy render message inputs, and added a dashboard output that streams AME progress.",
         "type": "Features",
         "breaking": false
       }

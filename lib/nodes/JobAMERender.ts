@@ -14,8 +14,6 @@ enum InputName {
     SOURCE_FILE = "Source file",
     DESTINATION_FILE = "Destination file",
     PRESET_PATH = "EPR path",
-    RENDER_MESSAGE = "Render message",
-    RENDER_DONE_MESSAGE = "Render done message",
     RENDER_IN_TO_OUT = "Render IN to OUT",
     KILL_WHEN_DONE = "Kill AME when done",
 }
@@ -23,6 +21,7 @@ enum InputName {
 enum OutputName {
     MESSAGE = "Message",
     DESTINATION = "Destination file",
+    DASHBOARD = "Dashboard message",
 }
 
 const PANEL_BASE_URL = "http://127.0.0.1:4714";
@@ -158,7 +157,7 @@ function logSafe(logger: Node["wave"]["logger"], message: string): void {
 
 export default class JobAMERender extends Node {
     specification = {
-        specVersion: 2,
+        specVersion: 3,
         name: "Job AME Render",
         originalName: "Job AME Render Action V2",
         description:
@@ -183,7 +182,7 @@ export default class JobAMERender extends Node {
             {
                 name: InputName.SOURCE_FILE,
                 description:
-                    "Full path to the source file including filename and extension. Can contain a ';' separated list for stitch scenarios.",
+                    "Full path to the source file including filename and extension.,
                 type: "STRING" as InputType,
                 example: "{job.source}",
                 mandatory: true,
@@ -202,20 +201,6 @@ export default class JobAMERender extends Node {
                 type: "STRING" as InputType,
                 example: "/Volumes/Config/Templates/EPR/myhighresepr.epr",
                 mandatory: true,
-            },
-            {
-                name: InputName.RENDER_MESSAGE,
-                description: "Dashboard message shown while the render is running.",
-                type: "STRING" as InputType,
-                example: "Rendering with AME as user '{user.name}'",
-                mandatory: false,
-            },
-            {
-                name: InputName.RENDER_DONE_MESSAGE,
-                description: "Dashboard message shown once AME finishes successfully.",
-                type: "STRING" as InputType,
-                example: "Rendering with AME as user '{user.name}' has been successful.",
-                mandatory: false,
             },
             {
                 name: InputName.RENDER_IN_TO_OUT,
@@ -245,6 +230,18 @@ export default class JobAMERender extends Node {
                 type: "STRING" as OutputType,
                 example: "/Volumes/Destination_Folder_Name/my_file.mov",
             },
+            {
+                name: OutputName.DASHBOARD,
+                description: "Realtime dashboard message containing AME progress or status updates.",
+                type: "STRING" as OutputType,
+                example: "Rendering with AME as user 'john.doe' (42%).",
+            },
+        ],
+        additionalConnectors: [
+            {
+                name: OutputName.DASHBOARD,
+                description: "Triggered whenever the dashboard output updates (e.g. new AME progress).",
+            },
         ],
     };
 
@@ -254,8 +251,6 @@ export default class JobAMERender extends Node {
             sourceFile,
             destinationFile,
             presetPath,
-            renderMsg,
-            renderDoneMsg,
             inToOut,
             postKillAME,
         } = await this.readAndValidateInputs();
@@ -266,6 +261,7 @@ export default class JobAMERender extends Node {
         const dynamicLinkGuid = "auto";
 
         logSafe(this.wave.logger, `Preparing AME job ${jobId} with preset "${presetPath}".`);
+        this.emitDashboard("Waiting for AME panel availability.");
 
         await this.ensureAmePanelReachable(amePath);
 
@@ -285,17 +281,20 @@ export default class JobAMERender extends Node {
         if (jobResponse.trim().toLowerCase() !== jobId.trim().toLowerCase()) {
             const errorMsg = `Could not add job to AME: ${jobResponse}`;
             this.wave.outputs.setOutput(OutputName.MESSAGE, errorMsg);
+            this.emitDashboard(errorMsg);
             throw new Error(errorMsg);
         }
         logSafe(this.wave.logger, `Job ${jobId} accepted by AME panel.`);
+        this.emitDashboard(`${runningMessage} (queued)`);
 
         await this.startAmeBatch();
         logSafe(this.wave.logger, "Requested AME batch start.");
 
-        const finalPath = await this.monitorAmeJob(jobId, destinationFile, renderMsg, renderDoneMsg);
+        const finalPath = await this.monitorAmeJob(jobId, destinationFile, runningMessage, doneMessage);
 
-        this.wave.outputs.setOutput(OutputName.MESSAGE, renderDoneMsg);
+        this.wave.outputs.setOutput(OutputName.MESSAGE, doneMessage);
         this.wave.outputs.setOutput(OutputName.DESTINATION, finalPath);
+        this.emitDashboard(doneMessage);
         logSafe(this.wave.logger, `AME finished job ${jobId} -> ${finalPath}`);
 
         if (postKillAME) {
@@ -308,8 +307,6 @@ export default class JobAMERender extends Node {
         const sourceRaw = this.wave.inputs.getInputValueByInputName(InputName.SOURCE_FILE);
         const destinationRaw = this.wave.inputs.getInputValueByInputName(InputName.DESTINATION_FILE);
         const presetRaw = this.wave.inputs.getInputValueByInputName(InputName.PRESET_PATH);
-        const renderMsgRaw = this.wave.inputs.getInputValueByInputName(InputName.RENDER_MESSAGE);
-        const renderDoneMsgRaw = this.wave.inputs.getInputValueByInputName(InputName.RENDER_DONE_MESSAGE);
         const inToOutRaw = this.wave.inputs.getInputValueByInputName(InputName.RENDER_IN_TO_OUT);
         const killRaw = this.wave.inputs.getInputValueByInputName(InputName.KILL_WHEN_DONE);
 
@@ -317,11 +314,6 @@ export default class JobAMERender extends Node {
         const source = normalizeSourcePath(sanitizeString(sourceRaw));
         const destination = sanitizeString(destinationRaw);
         const presetPath = sanitizeString(presetRaw);
-        const renderMsg =
-            sanitizeString(renderMsgRaw) || "Rendering with AME as user '{user.name}'";
-        const renderDoneMsg =
-            sanitizeString(renderDoneMsgRaw) ||
-            "Rendering with AME as user '{user.name}' has been successful.";
         const inToOut = Boolean(inToOutRaw);
         const postKillAME = Boolean(killRaw);
 
@@ -358,8 +350,6 @@ export default class JobAMERender extends Node {
             sourceFile: source,
             destinationFile: destination,
             presetPath,
-            renderMsg,
-            renderDoneMsg,
             inToOut,
             postKillAME,
         };
@@ -465,11 +455,11 @@ export default class JobAMERender extends Node {
                 throw new Error("Execution canceled.");
             }
 
-            const response = await this.getAmeProgress(jobId);
-            const [statusRaw, progressRaw, ...rest] = response.split(":");
-            const status = (statusRaw ?? "").toUpperCase();
-            const progress = Number(progressRaw ?? "0");
-            const payload = rest.join(":");
+        const response = await this.getAmeProgress(jobId);
+        const [statusRaw, progressRaw, ...rest] = response.split(":");
+        const status = (statusRaw ?? "").toUpperCase();
+        const progress = Number(progressRaw ?? "0");
+        const payload = rest.join(":");
             logSafe(this.wave.logger, `Panel progress -> status=${status} progress=${progress} payload="${payload}"`);
 
             if (!Number.isFinite(progress) || progress < 0) {
@@ -478,6 +468,7 @@ export default class JobAMERender extends Node {
                 idleSeconds = 0;
                 lastProgress = progress;
                 this.wave.logger.updateProgressAndMessage(progress, runningMessage);
+                this.emitDashboard(`${runningMessage} (${Math.round(progress)}%)`);
             } else {
                 idleSeconds += 1;
             }
@@ -487,12 +478,14 @@ export default class JobAMERender extends Node {
                 const err =
                     "AME render timed out without reporting progress (waited ~35 minutes).";
                 this.wave.outputs.setOutput(OutputName.MESSAGE, err);
+                this.emitDashboard(err);
                 throw new Error(err);
             }
 
             if (status === "FAILED") {
                 const failureMessage = payload ? `AME failed: ${payload}` : "AME failed without details.";
                 this.wave.outputs.setOutput(OutputName.MESSAGE, failureMessage);
+                this.emitDashboard(failureMessage);
                 throw new Error(failureMessage);
             }
 
@@ -501,12 +494,14 @@ export default class JobAMERender extends Node {
                     ? `AME stopped the batch before finishing the job. Details: ${payload}`
                     : "AME stopped the batch before finishing the job.";
                 this.wave.outputs.setOutput(OutputName.MESSAGE, failureMessage);
+                this.emitDashboard(failureMessage);
                 throw new Error(failureMessage);
             }
 
             if (status === "FINISHED") {
                 currentDestination = payload ? adjustDestinationCase(payload.trim()) : configuredDestination;
                 this.wave.logger.updateProgressAndMessage(100, doneMessage);
+                this.emitDashboard(doneMessage);
                 return currentDestination;
             }
 
@@ -565,4 +560,14 @@ export default class JobAMERender extends Node {
         }
     }
 
+    private emitDashboard(message: string): void {
+        this.wave.outputs.setOutput(OutputName.DASHBOARD, message);
+        const outputs = this.wave.outputs as {
+            executeAdditionalConnector?: (outputName: string) => void;
+        };
+        outputs.executeAdditionalConnector?.(OutputName.DASHBOARD);
+    }
+
 }
+        const runningMessage = "Rendering with AME via local panel.";
+        const doneMessage = "AME render finished successfully.";
