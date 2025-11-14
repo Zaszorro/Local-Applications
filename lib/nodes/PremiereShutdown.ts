@@ -63,7 +63,7 @@ function buildQuitCommand(appPath: string | undefined) {
 export default class PremiereShutdown extends Node {
   specification = {
     specVersion: 2,
-    name: "remiere Shutdown",
+    name: "Premiere Shutdown",
     originalName: "Premiere Shutdown",
     description:
       "Best-effort shutdown of Adobe Premiere Pro (Windows/macOS) by sending OS-specific quit/kill commands.",

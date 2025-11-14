@@ -29,35 +29,6 @@ const PANEL_BASE_URL = "http://127.0.0.1:4714";
 const WAIT_FOR_PANEL_SECONDS = 128;
 const PROGRESS_TIMEOUT_SECONDS = 2100;
 const PROGRESS_POLL_INTERVAL_MS = 1000;
-const FORMAT_LOOKUP: Record<string, string> = {
-    "1313424203-1094796064": "AAC",
-    "1061109567-1463899717": "Waveform Audio",
-    "1061109567-1146116128": "DPX",
-    "1061109567-1297101600": "MP3",
-    "1280266825-1836082994": "MPEG2",
-    "1061109567-1414547779": "Targa",
-    "1699043410-1866815570": "OpenEXR",
-    "1095971121-1297625393": "AS-11",
-    "1313424203-1211250242": "H.264 Blu-ray",
-    "1061109567-1246774599": "JPEG",
-    "1280266825-1685480480": "MPEG2-DVD",
-    "1345473880-1297630752": "P2-Film",
-    "1313424203-1297101856": "MPEG4",
-    "1480868673-1297630808": "MXF OP1a",
-    "1297630752-1246582854": "JPEG 2000 MXF OP1a",
-    "1280266825-1835164704": "MPEG2 Blu-ray",
-    "1313424203-1211250228": "H.264",
-    "1061109567-1299148630": "QuickTime",
-    "1061109567-1414088262": "TIFF",
-    "1095971120-1297625392": "AS-10",
-    "1146373451-1145262175": "Wraptor DCP",
-    "1061109567-1347307296": "PNG",
-    "1297630752-1145919558": "DNxHR/DNxHD MXF OP1a",
-    "1061109567-1095321158": "AIFF",
-    // Some entries only define the class id without the file type suffix.
-    "1313424203": "AAC",
-    "1061109567": "QuickTime",
-};
 
 interface AmeJobPayload {
     jobId: string;
@@ -289,26 +260,24 @@ export default class JobAMERender extends Node {
             postKillAME,
         } = await this.readAndValidateInputs();
 
-        const jobId = this.tryResolveValue("{job.id}") ?? this.wave.general.getNodeUuid();
-        const inPoint = this.tryResolveValue("{job.inPointMarker}") ?? "0";
-        const outPoint = this.tryResolveValue("{job.outPointMarker}") ?? "0";
-        const assetNodeId = this.tryResolveValue("{job.assetNodeId}");
-        const dynamicLinkGuid = this.buildDynamicLinkGuid(sourceFile, assetNodeId);
+        const jobId = this.wave.general.getNodeUuid();
+        const inPoint = "0";
+        const outPoint = "-1";
+        const dynamicLinkGuid = "auto";
 
         logSafe(this.wave.logger, `Preparing AME job ${jobId} with preset "${presetPath}".`);
 
         await this.ensureAmePanelReachable(amePath);
 
-        const format = await this.readFormatFromEpr(presetPath);
         const ameJobPayload: AmeJobPayload = {
             jobId,
             projectPath: sourceFile,
             destinationFile,
-            format,
+            format: "",
             presetPath,
             dynamicLinkGUID: dynamicLinkGuid,
-            inPoint: inPoint ?? "0",
-            outPoint: outPoint ?? "0",
+            inPoint,
+            outPoint,
             inToOut,
         };
 
@@ -394,28 +363,6 @@ export default class JobAMERender extends Node {
             inToOut,
             postKillAME,
         };
-    }
-
-    private tryResolveValue(token: string): string | undefined {
-        try {
-            const result = this.wave.general.resolveValue(token);
-            if (result === undefined || result === null) {
-                return undefined;
-            }
-            return String(result);
-        } catch {
-            return undefined;
-        }
-    }
-
-    private buildDynamicLinkGuid(sourceFile: string, assetNodeId?: string): string {
-        if (assetNodeId && assetNodeId.trim().length > 0) {
-            return assetNodeId.trim();
-        }
-        const base = path.basename(sourceFile);
-        const nameWithoutExt = base.replace(path.extname(base), "");
-        const guid = nameWithoutExt.split("_")[0];
-        return guid || "auto";
     }
 
     private async ensureAmePanelReachable(appPath: string): Promise<void> {
@@ -544,14 +491,12 @@ export default class JobAMERender extends Node {
             }
 
             if (status === "FAILED") {
-                await this.clearAmeJob(jobId);
                 const failureMessage = payload ? `AME failed: ${payload}` : "AME failed without details.";
                 this.wave.outputs.setOutput(OutputName.MESSAGE, failureMessage);
                 throw new Error(failureMessage);
             }
 
             if (status === "STOPPED") {
-                await this.clearAmeJob(jobId);
                 const failureMessage = payload
                     ? `AME stopped the batch before finishing the job. Details: ${payload}`
                     : "AME stopped the batch before finishing the job.";
@@ -620,34 +565,4 @@ export default class JobAMERender extends Node {
         }
     }
 
-    private async readFormatFromEpr(eprPath: string): Promise<string> {
-        const content = await fs.readFile(eprPath, "utf8");
-        let exporterClass = "";
-        let exporterFileType = "";
-        for (const rawLine of content.split(/\r?\n/)) {
-            const line = rawLine.trim();
-            if (!line) {
-                continue;
-            }
-            if (line.includes("ExporterClassID")) {
-                exporterClass = this.extractTagValue(line) ?? exporterClass;
-            } else if (line.includes("ExporterFileType")) {
-                exporterFileType = this.extractTagValue(line) ?? exporterFileType;
-            }
-        }
-        if (!exporterClass) {
-            throw new Error("Could not determine ExporterClassID from EPR file.");
-        }
-        const keyWithFileType = exporterFileType ? `${exporterClass}-${exporterFileType}` : exporterClass;
-        const format = FORMAT_LOOKUP[keyWithFileType] ?? FORMAT_LOOKUP[exporterClass];
-        if (!format) {
-            throw new Error("Could not derive format information from EPR file.");
-        }
-        return format;
-    }
-
-    private extractTagValue(line: string): string | undefined {
-        const match = line.match(/<.*?>(.*?)<\/.*?>/);
-        return match?.[1];
-    }
 }
